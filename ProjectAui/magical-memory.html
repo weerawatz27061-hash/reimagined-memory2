@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Magic-card-puzzle</title>
+
+<style>
+:root {
+  --card-size: 110px;
+  --accent: #ff80c0;
+}
+body {
+  margin:0;
+  font-family:"Noto Sans Thai",sans-serif;
+  background:#f5eaea;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  height:95vh;
+  overflow:hidden;
+}
+.screen {
+  width:90vw;
+  max-width:960px;
+  aspect-ratio:3.4/3;
+  background-size:cover;
+  background-position:center;
+  border-radius:16px;
+  overflow:hidden;
+  display:none;
+  position:relative;
+}
+.screen.active { display:block; }
+
+button {
+  font-family:"Noto Sans Thai",sans-serif;
+  border:none;
+  border-radius:10px;
+  font-size:30px;
+  padding:10px 40px;
+  cursor:pointer;
+  font-weight:600;
+  box-shadow:0 4px 10px rgba(0,0,0,0.25);
+  transition:transform 0.2s;
+}
+button:hover { transform:scale(1.05); }
+
+/* หน้าเริ่มเกม */
+#startScreen {
+  background-image:url("start.jpg");
+}
+#startScreen .btn-start {
+  position:absolute;
+  bottom:180px;
+  left:35%;
+  transform:translateX(-50%);
+  background:linear-gradient(#ff6699,#ff3366);
+  color:#fff;
+}
+#startScreen .btn-exit {
+  position:absolute;
+  bottom:100px;
+  left:35%;
+  transform:translateX(-50%);
+  background:linear-gradient(#aee65c,#7cb518);
+  color:#fff;
+}
+
+/* หน้าสรุปผล */
+#resultScreen {
+  background-image:url("result.jpg");
+}
+#resultScreen .btn-replay {
+  position:absolute;
+  bottom:150px;
+  left:60%;
+  background:linear-gradient(#ffcc33,#ff9900);
+  color:#fff;
+}
+#resultScreen .btn-home {
+  position:absolute;
+  bottom:150px;
+  right:60%;
+  background:linear-gradient(#66b3ff,#3399ff);
+  color:#fff;
+}
+
+/* หน้าหลักเกม */
+#gameScreen {
+  background:linear-gradient(180deg,#9ae0ff,#dbe8ff);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:space-between;
+  padding:10px;
+}
+header {
+  display:flex;
+  justify-content:space-between;
+  width:100%;
+  color:#333;
+  font-weight:600;
+  padding:0 20px;
+}
+.grid {
+  flex:1;
+  display:grid;
+  gap:10px;
+  justify-content:center;
+  align-content:center;
+}
+.card {
+  width:var(--card-size);
+  aspect-ratio:1/1;
+  perspective:1000px;
+}
+.card-inner {
+  width:100%;
+  height:100%;
+  position:relative;
+  transition:transform 0.5s;
+  transform-style:preserve-3d;
+}
+.card.flipped .card-inner { transform:rotateY(180deg); }
+.face {
+  position:absolute;
+  inset:0;
+  backface-visibility:hidden;
+  border-radius:10px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:44px;
+  background:#fff;
+  box-shadow:inset 0 0 6px rgba(0,0,0,0.2);
+}
+.front { transform:rotateY(180deg); }
+.matched { opacity:0.6; pointer-events:none; }
+</style>
+</head>
+<body>
+
+<!-- หน้าเริ่มเกม -->
+<div id="startScreen" class="screen active">
+  <button class="btn-start">เริ่มเกม</button>
+  <button class="btn-exit">ออก</button>
+</div>
+
+<!-- หน้าเกม -->
+<div id="gameScreen" class="screen">
+  <header>
+    <div>เวลา: <span id="timer">00:00</span></div>
+    <div>คู่ที่จับได้: <span id="matches">0</span></div>
+  </header>
+  <div id="board" class="grid"></div>
+</div>
+
+<!-- หน้าสรุปผล -->
+<div id="resultScreen" class="screen">
+  <button class="btn-replay">เล่นอีกรอบ</button>
+  <button class="btn-home">หน้าหลัก</button>
+</div>
+
+<audio id="bgm" src="bgm.mp3" loop></audio>
+
+<script>
+const startScreen = document.getElementById("startScreen");
+const gameScreen = document.getElementById("gameScreen");
+const resultScreen = document.getElementById("resultScreen");
+const board = document.getElementById("board");
+const timerEl = document.getElementById("timer");
+const matchesEl = document.getElementById("matches");
+const bgm = document.getElementById("bgm");
+
+let timer=null, time=0, first=null, second=null, lock=false, matches=0;
+
+document.querySelector(".btn-start").onclick=()=>{
+  switchScreen(startScreen, gameScreen);
+  startGame();
+  playMusic();
+};
+document.querySelector(".btn-exit").onclick=()=>window.close();
+document.querySelector(".btn-replay").onclick=()=>{
+  switchScreen(resultScreen, gameScreen);
+  startGame();
+};
+document.querySelector(".btn-home").onclick=()=>{
+  switchScreen(resultScreen, startScreen);
+  stopMusic();
+};
+
+function switchScreen(hide, show){
+  hide.classList.remove("active");
+  show.classList.add("active");
+}
+
+function startGame(){
+  clearInterval(timer);
+  board.innerHTML="";
+  matches=0; matchesEl.textContent=0;
+  time=0; updateTime();
+  const faces=["🍎","🍓","🍋","🍒","🍉","🍇","🍍","🥝"];
+  const pair=[...faces,...faces].sort(()=>Math.random()-0.5);
+  pair.forEach(f=>{
+    const card=document.createElement("div");
+    card.className="card";
+    card.innerHTML=`<div class="card-inner">
+      <div class="face front">${f}</div>
+      <div class="face back"></div>
+    </div>`;
+    card.onclick=()=>flipCard(card,f);
+    board.appendChild(card);
+  });
+  board.style.gridTemplateColumns="repeat(4,1fr)";
+  timer=setInterval(()=>{time++;updateTime();},1000);
+}
+function updateTime(){
+  let m=String(Math.floor(time/60)).padStart(2,"0");
+  let s=String(time%60).padStart(2,"0");
+  timerEl.textContent=`${m}:${s}`;
+}
+function flipCard(card,face){
+  if(lock||card.classList.contains("flipped"))return;
+  card.classList.add("flipped");
+  if(!first){first={card,face};return;}
+  second={card,face};
+  lock=true;
+  if(first.face===second.face){
+    first.card.classList.add("matched");
+    second.card.classList.add("matched");
+    matches++;
+    matchesEl.textContent=matches;
+    reset();
+    if(matches===8) endGame();
+  }else{
+    setTimeout(()=>{
+      first.card.classList.remove("flipped");
+      second.card.classList.remove("flipped");
+      reset();
+    },900);
+  }
+}
+function reset(){first=null;second=null;lock=false;}
+function endGame(){
+  clearInterval(timer);
+  switchScreen(gameScreen,resultScreen);
+}
+function playMusic(){ bgm.play().catch(()=>{}); }
+function stopMusic(){ bgm.pause(); bgm.currentTime=0; }
+</script>
+
+</body>
+</html>
